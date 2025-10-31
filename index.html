@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tabela de Artilharias e Cartões da Copa das Ficções</title>
+<style>
+:root{
+  --card:rgba(0,0,0,0.60);
+  --muted:#e5e7eb;
+  --accent:#ffffff;
+  --primary:#0b69ff;
+  font-family: Inter, system-ui, Arial, sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background: url('fundo%20da%20tabela.jpg') no-repeat center center fixed;
+  background-size:cover;
+  color:var(--accent);
+  padding:24px;
+}
+.container{max-width:1100px;margin:0 auto;background:var(--card);border-radius:12px;padding:18px;backdrop-filter: blur(6px);}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+h1 {
+  font-size: 20px;
+  margin: 0;
+  color: white;
+  text-shadow: 1px 1px 3px rgba(0,0,0,0.6);
+}
+
+.controls{display:flex;gap:8px;align-items:center}
+button{background:var(--primary);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+button.secondary{background:transparent;color:white;border:1px solid rgba(255,255,255,0.2)}
+button.share{background:#16a34a}
+
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tab{padding:8px 12px;border-radius:8px;background:transparent;border:1px solid transparent;cursor:pointer;color:white}
+.tab.active{background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2)}
+
+.card{background:transparent;border-radius:10px;padding:8px}
+.table-wrap{overflow:auto;border-radius:8px}
+table{width:100%;border-collapse:collapse;text-align:left;color:white}
+thead th{font-weight:700;padding:10px 12px;color:#e6eef8;background:rgba(255,255,255,0.03);position:sticky;top:0}
+tbody tr{border-top:1px solid rgba(255,255,255,0.06)}
+td{padding:12px 10px;vertical-align:middle}
+.col-rank{width:56px;text-align:center;color:#f3f4f6}
+.player{display:flex;gap:10px;align-items:center}
+.player img{width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #fff;cursor:pointer}
+.name{font-weight:600}
+.stat-label{font-size:12px;color:#dbe6ff}
+.stat-value{font-size:18px;font-weight:700;margin-top:4px}
+.editable{padding:6px 8px;border-radius:6px;min-width:36px;display:inline-block}
+.editable[contenteditable="true"]:focus{outline:none;box-shadow:0 0 0 2px rgba(11,105,255,0.12)}
+.footer{margin-top:12px;display:flex;justify-content:space-between;align-items:center;color:#dbe6ff}
+.small-muted{font-size:13px;color:#dbe6ff}
+input[type=file]{display:none}
+@media (max-width:820px){
+  table,thead,tbody,th,td,tr{display:block}
+  thead{display:none}
+  tr{margin-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.05)}
+  td{display:flex;justify-content:space-between;padding:8px}
+  .col-rank{order:1}
+  .player{order:2}
+  .stat{order:3;text-align:right}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Tabela de Artilharias e Cartões da Copa das Ficções</h1>
+    <div class="controls">
+      <button id="addPlayer">+ Novo jogador</button>
+      <button class="secondary" id="resetBtn">Resetar</button>
+      <button class="share" id="shareBtn">Compartilhar</button>
+    </div>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <div class="tab active" data-tab="gols">Gols</div>
+    <div class="tab" data-tab="assist">Assistências</div>
+    <div class="tab" data-tab="yellow">Cartões Amarelos</div>
+    <div class="tab" data-tab="red">Cartões Vermelhos</div>
+    <div class="tab" data-tab="desarmes">Desarmes</div>
+    <div class="tab" data-tab="defesas">Defesas</div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap" id="tableWrap">
+      <table id="mainTable" aria-live="polite">
+        <!-- tabela gerada por JS -->
+      </table>
+    </div>
+
+    <div class="footer">
+      <div class="small-muted">Clique na foto para trocar. Edite nomes e números (Enter para salvar).</div>
+      <div class="small-muted">Dados salvos no seu navegador.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* v7 -> consertos: usa id único por jogador, foto no localStorage (dataURL), fallback compartilhar */
+const BG_FILE = 'fundo da tabela.jpg'; // arquivo de fundo (coloque na mesma pasta). Pode renomear se quiser.
+const STORAGE_KEY = 'painel_estatisticas_futebol_v8';
+
+// helpers
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function escapeHtml(s){ return s?String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])):''; }
+function save(players){ localStorage.setItem(STORAGE_KEY, JSON.stringify(players)); }
+function load(){ try{ const d=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]'); if(Array.isArray(d)) return d; }catch(e){} return []; }
+
+// estado
+let players = load();
+
+// normalize / ensure fields (and ids)
+players = players.map(p=>{
+  p.id = p.id || uid();
+  p.name = p.name||'';
+  p.photo = p.photo||''; // dataURL
+  ['gols','assist','yellow','red','desarmes','defesas'].forEach(k=>{
+    p[k] = (typeof p[k] === 'number') ? p[k] : (parseInt(p[k])||0);
+  });
+  return p;
+});
+save(players);
+
+// UI helpers
+function label(tab){
+  return {gols:'Gols', assist:'Assistências', yellow:'Cartões Amarelos', red:'Cartões Vermelhos', desarmes:'Desarmes', defesas:'Defesas'}[tab] || tab;
+}
+
+function sortPlayersFor(tab, arr){
+  // returns new sorted array (by value or by ascending for yellow/red)
+  const copy = arr.slice();
+  copy.sort((a,b)=>{
+    const av = a[tab]||0, bv = b[tab]||0;
+    if(tab === 'yellow' || tab === 'red') return av - bv; // menos cartões = melhor
+    return bv - av; // mais = melhor
+  });
+  return copy;
+}
+
+function renderTable(tab='gols'){
+  // keep fields consistent
+  players = players.map(p=>{
+    p.id = p.id || uid();
+    p.name = p.name||'';
+    p.photo = p.photo||'';
+    ['gols','assist','yellow','red','desarmes','defesas'].forEach(k=>{
+      p[k] = (typeof p[k] === 'number') ? p[k] : (parseInt(p[k])||0);
+    });
+    return p;
+  });
+  save(players);
+
+  const table = document.getElementById('mainTable');
+  const arr = sortPlayersFor(tab, players);
+
+  // build table head
+  const thead = `<thead><tr>
+    <th class="col-rank">#</th>
+    <th>Jogador</th>
+    <th style="text-align:center">${label(tab)}</th>
+  </tr></thead>`;
+
+  // build body
+  let tbody = '<tbody>';
+  arr.forEach((p, idx)=>{
+    // use p.id everywhere to find original
+    const photo = p.photo || 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="100%" height="100%" fill="#666"/><text x="50%" y="50%" fill="#fff" font-size="12" font-family="Arial" dominant-baseline="middle" text-anchor="middle">+</text></svg>`);
+    tbody += `<tr data-id="${p.id}">
+      <td class="col-rank">${idx+1}</td>
+      <td>
+        <div class="player">
+          <img src="${photo}" alt="foto" class="player-photo" data-id="${p.id}">
+          <div>
+            <div class="editable name" contenteditable="true" data-id="${p.id}" data-field="name">${escapeHtml(p.name)}</div>
+          </div>
+        </div>
+      </td>
+      <td style="text-align:center">
+        <div class="stat-label">${label(tab)}</div>
+        <div class="editable stat-value" contenteditable="true" data-id="${p.id}" data-field="${tab}">${p[tab]||0}</div>
+      </td>
+    </tr>`;
+  });
+  tbody += '</tbody>';
+  table.innerHTML = thead + tbody;
+
+  // attach handlers
+  // name and stat blur/enter
+  document.querySelectorAll('.editable').forEach(el=>{
+    el.addEventListener('keydown', e=>{
+      if(e.key === 'Enter'){ e.preventDefault(); el.blur(); }
+    });
+    el.addEventListener('blur', ()=>{
+      const id = el.dataset.id;
+      const field = el.dataset.field;
+      const text = el.textContent.trim();
+      const playerIndex = players.findIndex(x=>x.id === id);
+      if(playerIndex === -1) return;
+      if(field === 'name'){
+        players[playerIndex].name = text;
+      } else {
+        // numeric
+        const n = parseInt(text.replace(/[^0-9]/g,''),10);
+        players[playerIndex][field] = isNaN(n) ? 0 : Math.max(0,n);
+      }
+      save(players);
+      // re-render current tab to re-sort if needed
+      renderTable(document.querySelector('.tab.active').dataset.tab);
+    });
+  });
+
+  // photo click -> file input
+  document.querySelectorAll('.player-photo').forEach(img=>{
+    img.addEventListener('click', ()=>{
+      const id = img.dataset.id;
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
+      fileInput.onchange = (e)=>{
+        const f = e.target.files[0];
+        if(!f) return;
+        const reader = new FileReader();
+        reader.onload = ev=>{
+          const idx = players.findIndex(x=>x.id === id);
+          if(idx === -1) return;
+          players[idx].photo = ev.target.result; // dataURL
+          save(players);
+          renderTable(document.querySelector('.tab.active').dataset.tab);
+        };
+        reader.readAsDataURL(f);
+      };
+      fileInput.click();
+    });
+  });
+}
+
+// controls
+document.getElementById('addPlayer').addEventListener('click', ()=>{
+  const newP = { id: uid(), name: 'Novo Jogador', photo:'', gols:0, assist:0, yellow:0, red:0, desarmes:0, defesas:0 };
+  players.push(newP);
+  save(players);
+  renderTable(document.querySelector('.tab.active').dataset.tab);
+});
+
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  if(confirm('Deseja apagar todos os dados?')){
+    players = [];
+    save(players);
+    renderTable(document.querySelector('.tab.active').dataset.tab);
+  }
+});
+
+// share button: tries navigator.share, then navigator.clipboard, then alert
+document.getElementById('shareBtn').addEventListener('click', async ()=>{
+  const url = window.location.href;
+  try{
+    if(navigator.share){
+      await navigator.share({title:'Tabela da Copa das Ficções', text:'Confira esta tabela', url});
+      return;
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(url);
+      alert('Link copiado para a área de transferência. Cole para compartilhar.');
+      return;
+    }
+    // fallback
+    prompt('Copie o link abaixo para compartilhar:', url);
+  }catch(e){
+    prompt('Copie o link abaixo para compartilhar:', url);
+  }
+});
+
+// tab switching
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    renderTable(tab.dataset.tab);
+  });
+});
+
+// initial render
+// if no players exist, add two sample empty rows to help UI (optional)
+// if(players.length === 0) { players.push({id:uid(),name:'Jogador 1',photo:'',gols:0,assist:0,yellow:0,red:0,desarmes:0,defesas:0}); save(players); }
+renderTable();
+</script>
+</body>
+</html>
